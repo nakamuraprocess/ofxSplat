@@ -121,7 +121,7 @@ void ofxSplat::setup(string pointCloud, size_t maxSplats, float minOpacity) {
 	}
 
 	if (vertices.empty()) {
-		ofLogError("ofxSplat") << "no splats loaded from " << filename;
+		cout << "ofxSplat: " << "no splats loaded from " << filename << endl;
 		return;
 	}
 
@@ -283,6 +283,7 @@ void ofxSplat::draw() {
 	glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
 	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
+	glEnable(GL_BLEND);
 	// Front-to-back blending (same as the WebGL version)
 	glBlendFuncSeparate(
 		GL_ONE_MINUS_DST_ALPHA,
@@ -297,6 +298,13 @@ void ofxSplat::draw() {
 	shader.setUniform2f("viewport", ofGetWidth(), ofGetHeight());
 	shader.setUniformMatrix4f("projection", cam.getProjectionMatrix());
 	shader.setUniform1f("time", ofGetElapsedTimef());
+	// Color grading
+	shader.setUniform3f("tint", tint.r, tint.g, tint.b);
+	shader.setUniform1f("brightness", brightness);
+	shader.setUniform1f("contrast", contrast);
+	shader.setUniform1f("saturation", saturation);
+	shader.setUniform1f("temperature", temperature);
+	shader.setUniform1f("alphaScale", alphaScale);
 
 	const float fov = cam.getFov();
 	const float viewportWidth = ofGetViewportWidth();

@@ -27,6 +27,13 @@ public:
 
 	// Background color (default: SuperSplat-like gray)
 	ofFloatColor bgColor = ofFloatColor(0.235f, 0.235f, 0.235f);
+	// Color grading parameters (sent to the shader every frame)
+	ofFloatColor tint = ofFloatColor(1.0f, 1.0f, 1.0f);
+	float brightness = 0.0f;
+	float contrast = 1.0f;
+	float saturation = 1.0f;
+	float temperature = 0.0f;
+	float alphaScale = 1.0f;
 
 private:
 	ofShader shader;

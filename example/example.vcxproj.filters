@@ -27,6 +27,9 @@
     <Filter Include="addons\ofxSplat\src">
       <UniqueIdentifier>{50E1F2DB--22B-2-47-57-A-D5E-86F850A249EA}</UniqueIdentifier>
     </Filter>
+    <Filter Include="addons\ofxSplat\shaders">
+      <UniqueIdentifier>{c87815f8-629d-4445-8434-9a90cec30582}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\ofApp.h">
@@ -43,11 +46,11 @@
     <ResourceCompile Include="icon.rc" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="bin\data\shaders\frag.glsl">
-      <Filter>addons\ofxSplat</Filter>
+    <None Include="..\shaders\frag.glsl">
+      <Filter>addons\ofxSplat\shaders</Filter>
     </None>
-    <None Include="bin\data\shaders\vert.glsl">
-      <Filter>addons\ofxSplat</Filter>
+    <None Include="..\shaders\vert.glsl">
+      <Filter>addons\ofxSplat\shaders</Filter>
     </None>
   </ItemGroup>
 </Project>

@@ -248,8 +248,8 @@
     </ResourceCompile>
   </ItemGroup>
   <ItemGroup>
-    <None Include="bin\data\shaders\frag.glsl" />
-    <None Include="bin\data\shaders\vert.glsl" />
+    <None Include="..\shaders\frag.glsl" />
+    <None Include="..\shaders\vert.glsl" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ProjectExtensions>
