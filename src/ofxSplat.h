@@ -1,39 +1,41 @@
 #pragma once
 
 #include "ofMain.h"
-#include "ply.h"
+#include <cstdint>
+#include <vector>
 
-
-#ifndef splat_h
-#define splat_h
-
+// Per-splat data read from the PLY file
 struct VertexData {
-    float x, y, z;
-    float opacity;
-    float scale[3];
-    float rot[4];
-    float f_dc[3];
-    float f_rest[15*3];
+	float x, y, z;
+	float opacity;
+	float scale[3];
+	float rot[4]; // quaternion (w, x, y, z)
+	float f_dc[3]; // SH degree 0 (base color)
+	float f_rest[45]; // SH degree 1..3, channel-major (RRR..GGG..BBB)
 };
-
-
 
 class ofxSplat {
-    
-    public:
-    
+public:
+	// pointCloud : PLY file name in bin/data
+	// maxSplats  : maximum number of splats to load (0 = no limit)
+	// minOpacity : splats with opacity (after sigmoid) below this are skipped
+	void setup(string pointCloud, size_t maxSplats = 0, float minOpacity = 0.0f);
+	void update();
+	void draw();
 
-		void setup(string pointCloud);
-		void update();
-		void draw();
-        ofVboMesh mesh;
+	ofEasyCam cam;
 
-		ofShader shader;
-		ofEasyCam cam;
-        glm::vec3 sh[15];
-        float camAngle =0;
+	// Background color (default: SuperSplat-like gray)
+	ofFloatColor bgColor = ofFloatColor(0.235f, 0.235f, 0.235f);
 
-        vector < VertexData > vertices;
+private:
+	ofShader shader;
+	ofVboMesh mesh;
+	std::vector<VertexData> vertices;
 
+	// Buffers reused every frame by the depth sort
+	std::vector<int32_t> depths;
+	std::vector<uint32_t> counts;
+	std::vector<uint32_t> starts;
+	std::vector<ofIndexType> sortedIndices;
 };
-#endif /* splat_h */

@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <ClCompile Include="src\ofApp.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\main.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\ofxSplat.cpp">
+      <Filter>addons\ofxSplat\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\ply.cpp">
+      <Filter>addons\ofxSplat\src</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="src">
+      <UniqueIdentifier>{d8376475-7454-4a24-b08a-aac121d3ad6f}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="addons">
+      <UniqueIdentifier>{A38ADBCF--1E7-8-4A-D0-9-E71-16A1FBEB001B}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="addons\ofxSplat">
+      <UniqueIdentifier>{8D16D81F--ABF-A-47-CD-8-4EA-B1FD415A4CDF}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="addons\ofxSplat\src">
+      <UniqueIdentifier>{50E1F2DB--22B-2-47-57-A-D5E-86F850A249EA}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="src\ofApp.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\ofxSplat.h">
+      <Filter>addons\ofxSplat\src</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\ply.h">
+      <Filter>addons\ofxSplat\src</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="icon.rc" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="bin\data\shaders\frag.glsl">
+      <Filter>addons\ofxSplat</Filter>
+    </None>
+    <None Include="bin\data\shaders\vert.glsl">
+      <Filter>addons\ofxSplat</Filter>
+    </None>
+  </ItemGroup>
+</Project>
