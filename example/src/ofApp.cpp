@@ -5,7 +5,7 @@ void ofApp::setup() {
     ofSetFrameRate(60);
 
     splat.fitDistance = 1.0f;
-    splat.setup("cluster fly XL.ply", 0, 0.0f);
+	splat.setup("cluster fly XXL.ply", 0.0f, 0.0f);
 
     // ---- Color grading parameters ----
     colorGroup.setName("Color");
@@ -20,6 +20,7 @@ void ofApp::setup() {
     viewGroup.setName("View");
     viewGroup.add(bgColor.set("background", ofColor(60, 60, 60), ofColor(0, 0, 0), ofColor(255, 255, 255)));
     viewGroup.add(flipY.set("flip Y", true));
+    viewGroup.add(splatScale.set("splat scale", 1.0f, 0.1f, 5.0f));
 
     gui.setup("ofxSplat", "settings.xml");
     gui.add(colorGroup);
@@ -49,6 +50,7 @@ void ofApp::update() {
     splat.alphaScale  = alphaScale;
     splat.bgColor     = ofFloatColor(bgColor.get());
     splat.flipY       = flipY;
+    splat.splatScale = splatScale;
     splat.legacyShOrder = legacyShOrder;
 
     // Don't rotate the camera while dragging GUI sliders

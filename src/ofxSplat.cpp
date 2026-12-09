@@ -7,6 +7,7 @@
 #include <string>
 #include <algorithm>
 #include <limits>
+#include <fstream>
 
 namespace {
     // Path to the addon's shader folder, relative to bin/data.
@@ -27,11 +28,23 @@ namespace {
 //--------------------------------------------------------------
 void ofxSplat::setup(string pointCloud, size_t maxSplats, float minOpacity){
     if (!shader.load(kShaderPath + "vert.glsl", kShaderPath + "frag.glsl")) {
-		cout << "ofxSplat: failed to load shaders from " << ofToDataPath(kShaderPath, true) << endl;
+        cout << "ofxSplat: failed to load shaders from " << ofToDataPath(kShaderPath, true) << endl;
     }
 
     const std::string filename = ofToDataPath(pointCloud);
     ply::PlyFile ply(filename);
+
+    // Detect anti-aliased training from the header comment (e.g. Postshot)
+    {
+        std::ifstream f(filename, std::ios::binary);
+        std::string head(8192, '\0');
+        f.read(&head[0], head.size());
+        head.resize((size_t)f.gcount());
+        const size_t end = head.find("end_header");
+        if (end != std::string::npos) head.resize(end);
+        antiAliased = head.find("anti_aliasing=1") != std::string::npos;
+        cout << "ofxSplat: anti-aliased = " << (antiAliased ? "yes" : "no") << endl;
+    }
 
     // Create accessors
     const auto x = ply.accessor<float>("x");
@@ -78,7 +91,7 @@ void ofxSplat::setup(string pointCloud, size_t maxSplats, float minOpacity){
         }
         rows.swap(thinned);
     }
-	cout << "ofxSplat: loading " << rows.size() << " / " << numRows << " splats" << endl;
+    cout << "ofxSplat: loading " << rows.size() << " / " << numRows << " splats" << endl;
 
     // ---- Read splat data ----
     vertices.clear();
@@ -98,22 +111,13 @@ void ofxSplat::setup(string pointCloud, size_t maxSplats, float minOpacity){
         temp.scale[1] = std::exp(scale_1(row));
         temp.scale[2] = std::exp(scale_2(row));
 
-        // Normalize the quaternion and quantize it the same way as the WebGL version
-        glm::quat quaternion(rot_qx(row), rot_qy(row), rot_qz(row), rot_qw(row));
-        glm::quat q = glm::normalize(quaternion);
-
-        glm::vec4 scaled = glm::vec4(q.x, q.y, q.z, q.w) * 128.0f + 128.0f;
-        glm::vec4 clipped = glm::clamp(scaled, glm::vec4(0.0f), glm::vec4(255.0f));
-
-        const uint8_t bytes[4] = {
-            static_cast<uint8_t>(clipped.z),
-            static_cast<uint8_t>(clipped.w),
-            static_cast<uint8_t>(clipped.x),
-            static_cast<uint8_t>(clipped.y)
-        };
-        for (int k = 0; k < 4; ++k) {
-            temp.rot[k] = (float)(bytes[k] - 128) / 128.0f;
-        }
+           // Normalize the quaternion (w, x, y, z) without 8-bit quantization
+        const float qw = rot_qw(row), qx = rot_qx(row), qy = rot_qy(row), qz = rot_qz(row);
+        const float qlen = std::sqrt(qw * qw + qx * qx + qy * qy + qz * qz);
+        temp.rot[0] = qw / qlen;
+        temp.rot[1] = qx / qlen;
+        temp.rot[2] = qy / qlen;
+        temp.rot[3] = qz / qlen;
 
         temp.f_dc[0] = f_dc_0(row);
         temp.f_dc[1] = f_dc_1(row);
@@ -123,7 +127,7 @@ void ofxSplat::setup(string pointCloud, size_t maxSplats, float minOpacity){
     }
 
     if (vertices.empty()) {
-		cout << "ofxSplat: no splats loaded from " << filename << endl;
+        cout << "ofxSplat: no splats loaded from " << filename << endl;
         return;
     }
 
@@ -252,7 +256,7 @@ void ofxSplat::setup(string pointCloud, size_t maxSplats, float minOpacity){
     auto bindAttr = [&](const std::string& name, int numCoords, int floatOffset) {
         const int loc = shader.getAttributeLocation(name);
         if (loc < 0) {
-			cout << "ofxSplat: attribute not found: " << name << endl;
+            cout << "ofxSplat: attribute not found: " << name << endl;
             return;
         }
         mesh.getVbo().setAttributeBuffer(loc, splatBuffer, numCoords, stride,
@@ -288,7 +292,7 @@ void ofxSplat::setup(string pointCloud, size_t maxSplats, float minOpacity){
         std::nth_element(radii.begin(), radii.begin() + k, radii.end());
         radius = std::max(radii[k] * kPositionScale, 0.001f);
     }
-	cout << "ofxSplat: fit radius: " << radius << endl;
+    cout << "ofxSplat: fit radius: " << radius << endl;
 
     cam.setTarget(glm::vec3(0.0f));
     cam.setDistance(radius * fitDistance);
@@ -355,38 +359,45 @@ void ofxSplat::draw(){
     shader.setUniform1f("saturation",  saturation);
     shader.setUniform1f("temperature", temperature);
     shader.setUniform1f("alphaScale",  alphaScale);
+    shader.setUniform1i("antiAliased", antiAliased ? 1 : 0);
+
+    // Splat Scale
+    shader.setUniform1f("splatScale", splatScale);
 
     // Debug switches
     shader.setUniform1i("legacyShOrder", legacyShOrder ? 1 : 0);
 
-    // ---- Depth sort (16-bit counting sort, as in the WebGL version) ----
+    // ---- Depth sort (16-bit counting sort) ----
+    // Compute float depth in the same (scaled) space as the shader, then
+    // quantize the full [min, max] range into 65536 buckets.
     const glm::mat4 projview = cam.getProjectionMatrix() * view;
     const size_t vertexCount = vertices.size();
+    const float s = kPositionScale;
 
-    // Reuse buffers across frames to avoid per-frame allocations
+    depthKeys.resize(vertexCount);
     depths.resize(vertexCount);
 
-    int32_t maxDepth = std::numeric_limits<int32_t>::min();
-    int32_t minDepth = std::numeric_limits<int32_t>::max();
-
+    float minDepth = std::numeric_limits<float>::max();
+    float maxDepth = -std::numeric_limits<float>::max();
     for (size_t i = 0; i < vertexCount; i++) {
-        const auto& v = vertices[i];
-        const int32_t d = (int32_t)((projview[0][2] * v.x +
-                                     projview[1][2] * v.y +
-                                     projview[2][2] * v.z) * 4096.0f);
-        depths[i] = d;
-        maxDepth = std::max(maxDepth, d);
-        minDepth = std::min(minDepth, d);
+        const auto & v = vertices[i];
+        const float d = projview[0][2] * v.x * s + projview[1][2] * v.y * s + projview[2][2] * v.z * s + projview[3][2];
+        depthKeys[i] = d;
+        if (std::isfinite(d)) {
+            minDepth = std::min(minDepth, d);
+            maxDepth = std::max(maxDepth, d);
+        }
     }
 
     const double depthRange = (double)maxDepth - (double)minDepth;
-    const double depthInv = (depthRange > 0) ? ((256.0 * 256.0 - 1) / depthRange) : 1.0;
+    const double depthInv = (depthRange > 0) ? ((256.0 * 256.0 - 1) / depthRange) : 0.0;
 
     counts.assign(256 * 256, 0);
     for (size_t i = 0; i < vertexCount; i++) {
-        int32_t nd = (int32_t)((depths[i] - minDepth) * depthInv);
+        const float d = std::isfinite(depthKeys[i]) ? depthKeys[i] : maxDepth;
+        int32_t nd = (int32_t)((d - minDepth) * depthInv);
         nd = std::max(0, std::min(nd, 256 * 256 - 1));
-        depths[i] = nd;   // store normalized depth for the second pass
+        depths[i] = nd;
         counts[nd]++;
     }
 

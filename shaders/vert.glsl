@@ -39,8 +39,12 @@ uniform float saturation;   // 1 = unchanged, 0 = grayscale
 uniform float temperature;  // -0.5 (cool) .. 0.5 (warm), 0 = unchanged
 uniform float alphaScale;   // multiply opacity (1 = unchanged)
 
+uniform float splatScale;   // 1 = original size, >1 = softer / blurrier
+
 // Debug switches to reproduce the original (buggy) color behavior
 uniform bool legacyShOrder; // read f_rest as if it were RGB-interleaved
+
+uniform bool antiAliased;   // data trained with anti-aliasing (e.g. Postshot anti_aliasing=1)
 
 uniform float time;
 
@@ -202,6 +206,19 @@ void main () {
     mat3 T = transpose(mat3(view)) * J;
     mat3 cov2d = transpose(T) * Vrk * T;
 
+    // Low-pass filter: dilate the 2D covariance by 0.3 px^2 (standard 3DGS).
+    // cov2d is in units of (pixels / scaler)^2, so convert 0.3 px^2 accordingly.
+    float det0 = cov2d[0][0] * cov2d[1][1] - cov2d[0][1] * cov2d[0][1];
+    float dilation = 0.3 / (scaler * scaler);
+    cov2d[0][0] += dilation;
+    cov2d[1][1] += dilation;
+    float det1 = cov2d[0][0] * cov2d[1][1] - cov2d[0][1] * cov2d[0][1];
+
+    // Anti-aliased data: compensate opacity for the dilation (Mip-Splatting style)
+    if (antiAliased) {
+        a *= sqrt(max(det0 / det1, 0.0));
+    }
+
     float mid = (cov2d[0][0] + cov2d[1][1]) / 2.0;
     float radius = length(vec2((cov2d[0][0] - cov2d[1][1]) / 2.0, cov2d[0][1]));
     float lambda1 = mid + radius, lambda2 = mid - radius;
@@ -227,8 +244,10 @@ void main () {
     vPosition = position.xy;
 
     // Not sure about the 2 here, but the splats looked small without it
+    vec2 axis1 = majorAxis * splatScale;
+    vec2 axis2 = minorAxis * splatScale;
     gl_Position = vec4(
         vCenter
-        + position.x * scaler * 2. * majorAxis / viewport
-        + position.y * scaler * 2. * minorAxis / viewport, 0.0, 1.0);
+        + position.x * scaler * 2. * axis1 / viewport
+        + position.y * scaler * 2. * axis2 / viewport, 0.0, 1.0);
 }

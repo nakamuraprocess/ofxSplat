@@ -29,9 +29,6 @@ public:
     // Set before setup().
     float fitDistance = 1.5f;
 
-    // Flip upside down (COLMAP is Y-down, OF is Y-up)
-    bool flipY = true;
-
     // Background color (default: dark gray)
     ofFloatColor bgColor = ofColor(60, 60, 60);
 
@@ -42,6 +39,14 @@ public:
     float saturation  = 1.0f;
     float temperature = 0.0f;
     float alphaScale  = 1.0f;
+    // Data trained with anti-aliasing (auto-detected from the PLY header)
+    bool antiAliased = false;
+
+    // Flip upside down (COLMAP is Y-down, OF is Y-up)
+    bool flipY = true;
+
+    // Splat size multiplier (1 = original, >1 = softer / blurrier look)
+    float splatScale = 1.0f;
 
     // Debug: reproduce the original color bugs
     bool legacyShOrder = false;
@@ -59,4 +64,6 @@ private:
     std::vector<uint32_t> counts;
     std::vector<uint32_t> starts;
     std::vector<ofIndexType> sortedIndices;
+
+    std::vector<float> depthKeys; // per-splat float depth for sorting
 };

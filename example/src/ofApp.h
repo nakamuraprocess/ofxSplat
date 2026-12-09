@@ -29,6 +29,7 @@ private:
     ofParameterGroup viewGroup;
     ofParameter<ofColor> bgColor;
     ofParameter<bool> flipY;
+    ofParameter<float> splatScale;
 
     ofParameterGroup debugGroup;
     ofParameter<bool> legacyShOrder;

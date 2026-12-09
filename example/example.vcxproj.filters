@@ -63,7 +63,7 @@
     <Filter Include="addons\ofxSplat\src">
       <UniqueIdentifier>{35E53BFC--585-1-43-98-9-3DE-689387744574}</UniqueIdentifier>
     </Filter>
-    <Filter Include="addons\shaders">
+    <Filter Include="addons\ofxSplat\shaders">
       <UniqueIdentifier>{16eff9ff-e098-4cb3-ab69-e07d2f9766b5}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
@@ -119,10 +119,10 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="..\shaders\frag.glsl">
-      <Filter>addons\shaders</Filter>
+      <Filter>addons\ofxSplat\shaders</Filter>
     </None>
     <None Include="..\shaders\vert.glsl">
-      <Filter>addons\shaders</Filter>
+      <Filter>addons\ofxSplat\shaders</Filter>
     </None>
   </ItemGroup>
 </Project>
