@@ -31,6 +31,10 @@ namespace {
 // minOpacity : splats with opacity (after sigmoid) below this are skipped
 //--------------------------------------------------------------
 void ofxSplat::setup(string pointCloud, size_t maxSplats, float minOpacity){
+	// Stop a running sort thread before replacing the data (setup may be called again)
+	stopSortThread();
+	hasLastRequest = false;
+
 	if (!shader.load(kShaderPath + "vert.glsl", kShaderPath + "frag.glsl")) {
 		std::cerr << "ofxSplat: failed to load shaders from " << ofToDataPath(kShaderPath, true) << endl;
 	}
@@ -265,6 +269,8 @@ void ofxSplat::setup(string pointCloud, size_t maxSplats, float minOpacity){
 	}
 	shader.end();
 
+	startSortThread();
+
 	// ---- Fit the camera to the data ----
 	// Use the 90th percentile radius so stray outlier splats don't push the camera away
 	std::vector<float> radii;
@@ -289,10 +295,6 @@ void ofxSplat::setup(string pointCloud, size_t maxSplats, float minOpacity){
 
 //--------------------------------------------------------------
 void ofxSplat::update(){
-	// Shader hot-reload disabled. To enable it while editing shaders, uncomment:
-	// if (ofGetFrameNum() % 60 == 0){
-	//     shader.load(kShaderPath + "vert.glsl", kShaderPath + "frag.glsl");
-	// }
 }
 
 //--------------------------------------------------------------
@@ -356,24 +358,133 @@ void ofxSplat::draw(){
 	// Debug switches
 	shader.setUniform1i("legacyShOrder", legacyShOrder ? 1 : 0);
 
-	// ---- Depth sort (16-bit counting sort) ----
-	// Compute float depth in the same (scaled) space as the shader, then
-	// quantize the full [min, max] range into 65536 buckets.
+	// ---- Depth sort (background thread, only when the view changes) ----
 	const glm::mat4 projview = cam.getProjectionMatrix() * view;
+	const size_t numSplats = positions.size();
+
+	bool gotNewOrder = false;
+	{
+		std::lock_guard<std::mutex> lock(sortMutex);
+
+		// Request a new sort only if the camera or the sort direction changed
+		if (!hasLastRequest || projview != lastProjView || reverseSort != lastReverse) {
+			reqProjView = projview;
+			reqReverse = reverseSort;
+			sortRequested = true;
+			sortCv.notify_one();
+
+			lastProjView = projview;
+			lastReverse = reverseSort;
+			hasLastRequest = true;
+		}
+
+		// Take the newest finished result, if any
+		if (sortResultReady) {
+			sortedIdx.swap(sortResult);
+			sortResultReady = false;
+			gotNewOrder = true;
+		}
+	}
+
+	// Upload outside the lock so the sort thread is not blocked
+	if (gotNewOrder) {
+		sortBuffer.updateData(0, sortedIdx);
+	}
+
+	// Draw one quad per splat in the current sorted order
+	quadVbo.drawInstanced(GL_TRIANGLE_STRIP, 0, 4, (int)numSplats);
+
+	shader.end();
+
+	cam.end();
+
+	// Composite the background behind the splats.
+	// With front-to-back blending, dst alpha holds the accumulated coverage,
+	// so the background is added only where splats are not opaque.
+	ofPushStyle();
+	ofSetColor(bgColor);
+	glBlendFuncSeparate(GL_ONE_MINUS_DST_ALPHA, GL_ONE,
+						GL_ONE_MINUS_DST_ALPHA, GL_ONE);
+	ofDrawRectangle(0, 0, ofGetWidth(), ofGetHeight());
+	ofPopStyle();
+	ofEnableAlphaBlending();   // restore OF's default blend mode
+}
+
+//--------------------------------------------------------------
+ofxSplat::~ofxSplat(){
+	stopSortThread();
+}
+
+//--------------------------------------------------------------
+void ofxSplat::startSortThread(){
+	stopSortThread();
+	{
+		std::lock_guard<std::mutex> lock(sortMutex);
+		sortExit = false;
+		sortRequested = false;
+		sortResultReady = false;
+		sortResult.assign(positions.size(), 0.0f);
+	}
+	sortThread = std::thread(&ofxSplat::sortThreadFunc, this);
+}
+
+//--------------------------------------------------------------
+void ofxSplat::stopSortThread(){
+	if (!sortThread.joinable()) return;
+	{
+		std::lock_guard<std::mutex> lock(sortMutex);
+		sortExit = true;
+	}
+	sortCv.notify_one();
+	sortThread.join();
+}
+
+//--------------------------------------------------------------
+void ofxSplat::sortThreadFunc(){
+	while (true) {
+		glm::mat4 projview;
+		bool reverse;
+		{
+			std::unique_lock<std::mutex> lock(sortMutex);
+			sortCv.wait(lock, [this] { return sortRequested || sortExit; });
+			if (sortExit) break;
+			projview = reqProjView;
+			reverse = reqReverse;
+			sortRequested = false;
+		}
+
+		// Heavy work without holding the lock
+		computeSort(projview, reverse, sortWork);
+
+		{
+			std::lock_guard<std::mutex> lock(sortMutex);
+			sortResult.swap(sortWork);
+			sortResultReady = true;
+		}
+	}
+}
+
+//--------------------------------------------------------------
+// 16-bit counting sort of splats by depth (front to back, or back to front if reverse).
+// Writes the splat index for each draw position into 'out'.
+//--------------------------------------------------------------
+void ofxSplat::computeSort(const glm::mat4& projview, bool reverse, std::vector<float>& out){
 	const size_t numSplats = positions.size();
 	const float s = kPositionScale;
 
 	depthKeys.resize(numSplats);
 	depths.resize(numSplats);
+	out.resize(numSplats);
 
+	// Float depth in the same (scaled) space as the shader
 	float minDepth =  std::numeric_limits<float>::max();
 	float maxDepth = -std::numeric_limits<float>::max();
 	for (size_t i = 0; i < numSplats; i++) {
 		const glm::vec3& p = positions[i];
 		const float d = projview[0][2] * p.x * s +
-						projview[1][2] * p.y * s +
-						projview[2][2] * p.z * s +
-						projview[3][2];
+		                projview[1][2] * p.y * s +
+		                projview[2][2] * p.z * s +
+		                projview[3][2];
 		depthKeys[i] = d;
 		if (std::isfinite(d)) {
 			minDepth = std::min(minDepth, d);
@@ -381,6 +492,7 @@ void ofxSplat::draw(){
 		}
 	}
 
+	// Quantize the full [min, max] range into 65536 buckets
 	const double depthRange = (double)maxDepth - (double)minDepth;
 	const double depthInv = (depthRange > 0) ? ((256.0 * 256.0 - 1) / depthRange) : 0.0;
 
@@ -400,29 +512,9 @@ void ofxSplat::draw(){
 		total += counts[i];
 	}
 
-	sortedIdx.resize(numSplats);
 	for (size_t i = 0; i < numSplats; i++) {
 		uint32_t pos = starts[depths[i]]++;
-		if (reverseSort) pos = (uint32_t)(numSplats - 1 - pos);   // far-to-near
-		sortedIdx[pos] = (float)i;
+		if (reverse) pos = (uint32_t)(numSplats - 1 - pos);   // far-to-near
+		out[pos] = (float)i;
 	}
-
-	// Upload the sorted instance order and draw one quad per splat
-	sortBuffer.updateData(0, sortedIdx);
-	quadVbo.drawInstanced(GL_TRIANGLE_STRIP, 0, 4, (int)numSplats);
-
-	shader.end();
-
-	cam.end();
-
-	// Composite the background behind the splats.
-	// With front-to-back blending, dst alpha holds the accumulated coverage,
-	// so the background is added only where splats are not opaque.
-	ofPushStyle();
-	ofSetColor(bgColor);
-	glBlendFuncSeparate(GL_ONE_MINUS_DST_ALPHA, GL_ONE,
-						GL_ONE_MINUS_DST_ALPHA, GL_ONE);
-	ofDrawRectangle(0, 0, ofGetWidth(), ofGetHeight());
-	ofPopStyle();
-	ofEnableAlphaBlending();   // restore OF's default blend mode
 }

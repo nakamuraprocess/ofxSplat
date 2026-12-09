@@ -3,6 +3,9 @@
 #include "ofMain.h"
 #include <vector>
 #include <cstdint>
+#include <thread>
+#include <mutex>
+#include <condition_variable>
 
 // Per-splat data read from the PLY file (temporary, used only during setup)
 struct VertexData {
@@ -22,6 +25,8 @@ public:
 	void setup(string pointCloud, size_t maxSplats = 0, float minOpacity = 0.0f);
 	void update();
 	void draw();
+
+	~ofxSplat();
 
 	ofEasyCam cam;
 
@@ -72,7 +77,31 @@ private:
 	// Splat centers (model space, unscaled) kept on the CPU for depth sorting
 	std::vector<glm::vec3> positions;
 
-	// Buffers reused every frame by the depth sort
+	// ---- Background depth sort ----
+	// The sort runs on a worker thread and only when the camera (or sort
+	// direction) changes. draw() uploads the newest finished result.
+	void startSortThread();
+	void stopSortThread();
+	void sortThreadFunc();
+	void computeSort(const glm::mat4& projview, bool reverse, std::vector<float>& out);
+
+	std::thread sortThread;
+	std::mutex sortMutex;
+	std::condition_variable sortCv;
+	bool sortRequested = false;     // guarded by sortMutex
+	bool sortExit = false;          // guarded by sortMutex
+	bool sortResultReady = false;   // guarded by sortMutex
+	glm::mat4 reqProjView;          // guarded by sortMutex
+	bool reqReverse = false;        // guarded by sortMutex
+	std::vector<float> sortResult;  // guarded by sortMutex
+
+	// Last request sent from draw() (main thread only)
+	glm::mat4 lastProjView;
+	bool lastReverse = false;
+	bool hasLastRequest = false;
+
+	// Work buffers used only by the sort thread
+	std::vector<float> sortWork;
 	std::vector<float> depthKeys;
 	std::vector<int32_t> depths;
 	std::vector<uint32_t> counts;
