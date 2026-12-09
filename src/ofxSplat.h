@@ -28,6 +28,10 @@ public:
 
 	~ofxSplat();
 
+	// True after a PLY file has been loaded successfully
+	bool isLoaded() const { return !positions.empty(); }
+	size_t getNumSplats() const { return positions.size(); }
+
 	ofEasyCam cam;
 
 	// Camera distance relative to the data radius (smaller = closer).
