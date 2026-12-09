@@ -7,6 +7,36 @@
     <ClCompile Include="src\main.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\ofxGui\src\ofxBaseGui.cpp">
+      <Filter>addons\ofxGui\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\ofxGui\src\ofxButton.cpp">
+      <Filter>addons\ofxGui\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\ofxGui\src\ofxColorPicker.cpp">
+      <Filter>addons\ofxGui\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\ofxGui\src\ofxGuiGroup.cpp">
+      <Filter>addons\ofxGui\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\ofxGui\src\ofxInputField.cpp">
+      <Filter>addons\ofxGui\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\ofxGui\src\ofxLabel.cpp">
+      <Filter>addons\ofxGui\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\ofxGui\src\ofxPanel.cpp">
+      <Filter>addons\ofxGui\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\ofxGui\src\ofxSlider.cpp">
+      <Filter>addons\ofxGui\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\ofxGui\src\ofxSliderGroup.cpp">
+      <Filter>addons\ofxGui\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\ofxGui\src\ofxToggle.cpp">
+      <Filter>addons\ofxGui\src</Filter>
+    </ClCompile>
     <ClCompile Include="..\src\ofxSplat.cpp">
       <Filter>addons\ofxSplat\src</Filter>
     </ClCompile>
@@ -19,21 +49,63 @@
       <UniqueIdentifier>{d8376475-7454-4a24-b08a-aac121d3ad6f}</UniqueIdentifier>
     </Filter>
     <Filter Include="addons">
-      <UniqueIdentifier>{A38ADBCF--1E7-8-4A-D0-9-E71-16A1FBEB001B}</UniqueIdentifier>
+      <UniqueIdentifier>{6A3522D1--730-5-44-BB-9-429-84018A8197CF}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="addons\ofxGui">
+      <UniqueIdentifier>{96578C27--9AE-0-41-37-A-64A-F0765E42CAA6}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="addons\ofxGui\src">
+      <UniqueIdentifier>{EDB4CDBC--865-9-4D-BF-9-56A-2083C4C37AC5}</UniqueIdentifier>
     </Filter>
     <Filter Include="addons\ofxSplat">
-      <UniqueIdentifier>{8D16D81F--ABF-A-47-CD-8-4EA-B1FD415A4CDF}</UniqueIdentifier>
+      <UniqueIdentifier>{3305ABE4--0F5-0-43-53-B-A28-8CC1F0EF9AE3}</UniqueIdentifier>
     </Filter>
     <Filter Include="addons\ofxSplat\src">
-      <UniqueIdentifier>{50E1F2DB--22B-2-47-57-A-D5E-86F850A249EA}</UniqueIdentifier>
+      <UniqueIdentifier>{35E53BFC--585-1-43-98-9-3DE-689387744574}</UniqueIdentifier>
     </Filter>
-    <Filter Include="addons\ofxSplat\shaders">
-      <UniqueIdentifier>{c87815f8-629d-4445-8434-9a90cec30582}</UniqueIdentifier>
+    <Filter Include="addons\shaders">
+      <UniqueIdentifier>{16eff9ff-e098-4cb3-ab69-e07d2f9766b5}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\ofApp.h">
       <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\ofxGui\src\ofxBaseGui.h">
+      <Filter>addons\ofxGui\src</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\ofxGui\src\ofxButton.h">
+      <Filter>addons\ofxGui\src</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\ofxGui\src\ofxColorPicker.h">
+      <Filter>addons\ofxGui\src</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\ofxGui\src\ofxGui.h">
+      <Filter>addons\ofxGui\src</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\ofxGui\src\ofxGuiGroup.h">
+      <Filter>addons\ofxGui\src</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\ofxGui\src\ofxGuiUtils.h">
+      <Filter>addons\ofxGui\src</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\ofxGui\src\ofxInputField.h">
+      <Filter>addons\ofxGui\src</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\ofxGui\src\ofxLabel.h">
+      <Filter>addons\ofxGui\src</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\ofxGui\src\ofxPanel.h">
+      <Filter>addons\ofxGui\src</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\ofxGui\src\ofxSlider.h">
+      <Filter>addons\ofxGui\src</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\ofxGui\src\ofxSliderGroup.h">
+      <Filter>addons\ofxGui\src</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\ofxGui\src\ofxToggle.h">
+      <Filter>addons\ofxGui\src</Filter>
     </ClInclude>
     <ClInclude Include="..\src\ofxSplat.h">
       <Filter>addons\ofxSplat\src</Filter>
@@ -47,10 +119,10 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="..\shaders\frag.glsl">
-      <Filter>addons\ofxSplat\shaders</Filter>
+      <Filter>addons\shaders</Filter>
     </None>
     <None Include="..\shaders\vert.glsl">
-      <Filter>addons\ofxSplat\shaders</Filter>
+      <Filter>addons\shaders</Filter>
     </None>
   </ItemGroup>
 </Project>
