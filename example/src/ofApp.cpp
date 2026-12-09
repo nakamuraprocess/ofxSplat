@@ -2,11 +2,8 @@
 
 //--------------------------------------------------------------
 void ofApp::setup(){
-	splat.setup("cluster fly XL.ply", 624180, 0.0f);
-
-	//splat.tint = ofColor(255, 230, 200);
-	//splat.saturation = 1.3f;
-	//splat.brightness = 0.05f;
+	splat.fitDistance = 1.0f;
+	splat.setup("cluster fly XL.ply", 0, 0.03f);
 }
 
 //--------------------------------------------------------------

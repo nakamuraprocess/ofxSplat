@@ -76,7 +76,7 @@ void ofxSplat::setup(string pointCloud, size_t maxSplats, float minOpacity) {
 		}
 		rows.swap(thinned);
 	}
-	cout << "ofxSplat loading " << rows.size() << " / " << numRows << " splats" << endl;
+	cout << "ofxSplat: loading " << rows.size() << " / " << numRows << " splats" << endl;
 
 	// ---- Read splat data ----
 	vertices.clear();
@@ -238,39 +238,57 @@ void ofxSplat::setup(string pointCloud, size_t maxSplats, float minOpacity) {
 	}
 	mesh.addIndices(indices);
 
-	// ---- Upload custom attributes ----
-	shader.begin();
+    // ---- Upload custom attributes ----
+	// Upload the interleaved data ONCE, then point each attribute into it
+	// with an offset. (Calling setAttributeData with a shifted pointer reads
+	// past the end of 'data' and duplicates the whole buffer per attribute.)
+	splatBuffer.allocate(data, GL_STATIC_DRAW);
 
-	const int numVerts = (int)(vertices.size() * 6);
 	const int stride = sizeof(float) * kDataSize;
 
-	const int customData1Loc = shader.getAttributeLocation("customData1");
-	const int customData2Loc = shader.getAttributeLocation("customData2");
-	const int customData3Loc = shader.getAttributeLocation("customData3");
+	shader.begin();
 
-	mesh.getVbo().setAttributeData(customData1Loc, data.data(), 4, numVerts, GL_STATIC_DRAW, stride);
-	mesh.getVbo().setAttributeData(customData2Loc, data.data() + 4, 4, numVerts, GL_STATIC_DRAW, stride);
-	mesh.getVbo().setAttributeData(customData3Loc, data.data() + 8, 3, numVerts, GL_STATIC_DRAW, stride);
+	auto bindAttr = [&](const std::string & name, int numCoords, int floatOffset) {
+		const int loc = shader.getAttributeLocation(name);
+		if (loc < 0) {
+			cout << "ofxSplat: " << "attribute not found: " << name << endl;
+			return;
+		}
+		mesh.getVbo().setAttributeBuffer(loc, splatBuffer, numCoords, stride,
+			sizeof(float) * floatOffset);
+	};
+
+	bindAttr("customData1", 4, 0);
+	bindAttr("customData2", 4, 4);
+	bindAttr("customData3", 3, 8);
 
 	// 12 vec4 attributes = 45 SH coefficients + sigma4 + sigma5 + padding
 	for (int i = 0; i < 12; ++i) {
-		const int loc = shader.getAttributeLocation("sh" + std::to_string(i));
-		mesh.getVbo().setAttributeData(loc, data.data() + 11 + (i * 4), 4, numVerts, GL_STATIC_DRAW, stride);
+		bindAttr("sh" + std::to_string(i), 4, 11 + i * 4);
 	}
 
 	shader.end();
 
 	mesh.enableIndices();
+	// ---- Fit the camera to the data ----
+	// Use the 90th percentile radius so stray outlier splats don't push the camera away
+	std::vector<float> radii;
+	radii.reserve(vertices.size());
+	for (const auto & v : vertices) {
+		radii.push_back(glm::length(glm::vec3(v.x, v.y, v.z)));
+	}
+	const size_t k = (size_t)(radii.size() * 0.9);
+	std::nth_element(radii.begin(), radii.begin() + k, radii.end());
+	const float radius = radii[k] * 300.0f; // same scale factor as in vert.glsl
 
-	// 'data' is a local vector and is released when setup() returns.
+	cam.setTarget(glm::vec3(0.0f));
+	cam.setDistance(radius * fitDistance);
+	cam.setNearClip(radius * 0.001f);
+	cam.setFarClip(radius * 100.0f);
 }
 
 //--------------------------------------------------------------
 void ofxSplat::update() {
-	// Shader hot-reload disabled. To enable it while editing shaders, uncomment:
-	// if (ofGetFrameNum() % 60 == 0){
-	//     shader.load(kShaderPath + "vert.glsl", kShaderPath + "frag.glsl");
-	// }
 }
 
 //--------------------------------------------------------------
@@ -294,8 +312,13 @@ void ofxSplat::draw() {
 
 	shader.begin();
 
-	shader.setUniformMatrix4f("view", cam.getModelViewMatrix());
-	shader.setUniform2f("viewport", ofGetWidth(), ofGetHeight());
+	// Model matrix: rotate 180 deg around X to convert from COLMAP (Y-down) to OF (Y-up)
+	const glm::mat4 model = flipY
+		? glm::rotate(glm::mat4(1.0f), glm::pi<float>(), glm::vec3(1, 0, 0))
+		: glm::mat4(1.0f);
+	const glm::mat4 view = cam.getModelViewMatrix() * model;
+
+	shader.setUniformMatrix4f("view", view);
 	shader.setUniformMatrix4f("projection", cam.getProjectionMatrix());
 	shader.setUniform1f("time", ofGetElapsedTimef());
 	// Color grading
@@ -306,18 +329,21 @@ void ofxSplat::draw() {
 	shader.setUniform1f("temperature", temperature);
 	shader.setUniform1f("alphaScale", alphaScale);
 
+	// Focal length in pixels. getFov() is the VERTICAL field of view,
+	// and pixels are square, so fx == fy (both derived from the height).
 	const float fov = cam.getFov();
 	const float viewportWidth = ofGetViewportWidth();
 	const float viewportHeight = ofGetViewportHeight();
-	const float focalLengthX = viewportWidth / (2.0f * tan(ofDegToRad(fov) / 2.0f));
-	const float focalLengthY = viewportHeight / (2.0f * tan(ofDegToRad(fov) / 2.0f));
-	shader.setUniform2f("focal", focalLengthX, focalLengthY);
+	const float focal = viewportHeight / (2.0f * tan(ofDegToRad(fov) / 2.0f));
+	shader.setUniform2f("focal", focal, focal);
+	shader.setUniform2f("viewport", viewportWidth, viewportHeight);
 
-	// Camera position in world space (used for view-dependent SH color)
-	shader.setUniform3f("cam_pos", cam.getPosition());
+	// Camera position in model space (used for view-dependent SH color)
+	const glm::vec3 camLocal = glm::vec3(glm::inverse(model) * glm::vec4(cam.getPosition(), 1.0f));
+	shader.setUniform3f("cam_pos", camLocal);
 
 	// ---- Depth sort (16-bit counting sort, as in the WebGL version) ----
-	const glm::mat4 projview = cam.getProjectionMatrix() * cam.getModelViewMatrix();
+	const glm::mat4 projview = cam.getProjectionMatrix() * view;
 	const size_t vertexCount = vertices.size();
 
 	// Reuse buffers across frames to avoid per-frame allocations

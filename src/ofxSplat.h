@@ -25,6 +25,10 @@ public:
 
 	ofEasyCam cam;
 
+	bool flipY = true;
+	// Camera distance relative to the data radius (smaller = closer)
+	float fitDistance = 1.5f;
+
 	// Background color (default: SuperSplat-like gray)
 	ofFloatColor bgColor = ofFloatColor(0.235f, 0.235f, 0.235f);
 	// Color grading parameters (sent to the shader every frame)
@@ -39,6 +43,8 @@ private:
 	ofShader shader;
 	ofVboMesh mesh;
 	std::vector<VertexData> vertices;
+	// Single GPU buffer holding all interleaved per-vertex splat data
+	ofBufferObject splatBuffer;
 
 	// Buffers reused every frame by the depth sort
 	std::vector<int32_t> depths;
