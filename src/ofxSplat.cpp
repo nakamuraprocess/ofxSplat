@@ -14,11 +14,15 @@ namespace {
 	// Assumes the project lives 3 levels below the OF root (e.g. apps/myApps/myApp).
 	const std::string kShaderPath = "../../../../../addons/ofxSplat/shaders/";
 
-	// Number of floats per vertex in the interleaved attribute buffer
-	constexpr int kDataSize = 59;
+	// Per-splat layout in the buffer texture: 16 RGBA32F texels = 64 floats
+	constexpr int kTexelsPerSplat = 16;
+	constexpr int kFloatsPerSplat = kTexelsPerSplat * 4;
 
 	// Must match 'scaler' in vert.glsl
 	constexpr float kPositionScale = 300.0f;
+
+	// Splat indices are passed to the shader as float; exact up to 2^24
+	constexpr size_t kMaxExactFloatIndex = 16777216;
 }
 
 //--------------------------------------------------------------
@@ -28,7 +32,7 @@ namespace {
 //--------------------------------------------------------------
 void ofxSplat::setup(string pointCloud, size_t maxSplats, float minOpacity){
 	if (!shader.load(kShaderPath + "vert.glsl", kShaderPath + "frag.glsl")) {
-		cout << "ofxSplat: failed to load shaders from " << ofToDataPath(kShaderPath, true) << endl;
+		std::cerr << "ofxSplat: failed to load shaders from " << ofToDataPath(kShaderPath, true) << endl;
 	}
 
 	const std::string filename = ofToDataPath(pointCloud);
@@ -91,10 +95,14 @@ void ofxSplat::setup(string pointCloud, size_t maxSplats, float minOpacity){
 		}
 		rows.swap(thinned);
 	}
+	if (rows.size() > kMaxExactFloatIndex) {
+		std::cerr << "ofxSplat: too many splats (" << rows.size() << "), limiting to " << kMaxExactFloatIndex << endl;
+		rows.resize(kMaxExactFloatIndex);
+	}
 	cout << "ofxSplat: loading " << rows.size() << " / " << numRows << " splats" << endl;
 
 	// ---- Read splat data ----
-	vertices.clear();
+	std::vector<VertexData> vertices;   // temporary, released at the end of setup()
 	vertices.reserve(rows.size());
 
 	for (size_t row : rows) {
@@ -111,7 +119,7 @@ void ofxSplat::setup(string pointCloud, size_t maxSplats, float minOpacity){
 		temp.scale[1] = std::exp(scale_1(row));
 		temp.scale[2] = std::exp(scale_2(row));
 
-		   // Normalize the quaternion (w, x, y, z) without 8-bit quantization
+		// Normalize the quaternion (w, x, y, z) without 8-bit quantization
 		const float qw = rot_qw(row), qx = rot_qx(row), qy = rot_qy(row), qz = rot_qz(row);
 		const float qlen = std::sqrt(qw * qw + qx * qx + qy * qy + qz * qz);
 		temp.rot[0] = qw / qlen;
@@ -126,8 +134,9 @@ void ofxSplat::setup(string pointCloud, size_t maxSplats, float minOpacity){
 		vertices.push_back(temp);
 	}
 
+	positions.clear();
 	if (vertices.empty()) {
-		cout << "ofxSplat: no splats loaded from " << filename << endl;
+		std::cerr << "ofxSplat: no splats loaded from " << filename << endl;
 		return;
 	}
 
@@ -143,17 +152,14 @@ void ofxSplat::setup(string pointCloud, size_t maxSplats, float minOpacity){
 		v.z -= center.z;
 	}
 
-	// ---- Build the interleaved attribute buffer ----
-	std::vector<float> data;
-	data.reserve(vertices.size() * 6 * kDataSize);   // avoid reallocation peaks
+	// ---- Build the per-splat data buffer (one entry per splat, not per vertex) ----
+	const size_t numSplats = vertices.size();
+	std::vector<float> data(numSplats * kFloatsPerSplat, 0.0f);
+	positions.resize(numSplats);
 
-	for (size_t i = 0; i < vertices.size(); ++i) {
+	for (size_t i = 0; i < numSplats; ++i) {
 		const auto& v = vertices[i];
-
-		const float r = v.f_dc[0];
-		const float g = v.f_dc[1];
-		const float b = v.f_dc[2];
-		const float a = v.opacity;
+		positions[i] = glm::vec3(v.x, v.y, v.z);
 
 		// Rotation matrix from quaternion (w, x, y, z)
 		const double rot[4]   = { v.rot[0], v.rot[1], v.rot[2], v.rot[3] };
@@ -183,106 +189,88 @@ void ofxSplat::setup(string pointCloud, size_t maxSplats, float minOpacity){
 		sigma[4] = M[1] * M[2] + M[4] * M[5] + M[7] * M[8];
 		sigma[5] = M[2] * M[2] + M[5] * M[5] + M[8] * M[8];
 
+		// Layout (64 floats = 16 texels), see vert.glsl:
+		//  T0      : x, y, z, opacity
+		//  T1      : f_dc r, g, b, sigma0
+		//  T2      : sigma1, sigma2, sigma3, sigma4
+		//  T3      : sigma5, 0, 0, 0
+		//  T4..T15 : 45 SH coefficients (RGB-interleaved) + 3 padding
+		float* d = &data[i * kFloatsPerSplat];
+		d[0]  = v.x;
+		d[1]  = v.y;
+		d[2]  = v.z;
+		d[3]  = v.opacity;
+		d[4]  = v.f_dc[0];
+		d[5]  = v.f_dc[1];
+		d[6]  = v.f_dc[2];
+		d[7]  = sigma[0];
+		d[8]  = sigma[1];
+		d[9]  = sigma[2];
+		d[10] = sigma[3];
+		d[11] = sigma[4];
+		d[12] = sigma[5];
+
 		// Reorder f_rest from channel-major (RRR..GGG..BBB) to
 		// interleaved (RGB, RGB, ...) as expected by the vertex shader
-		float shi[45];
+		float* shOut = d + 16;
 		for (int k = 0; k < 15; ++k) {
-			shi[k * 3 + 0] = v.f_rest[k];        // R
-			shi[k * 3 + 1] = v.f_rest[k + 15];   // G
-			shi[k * 3 + 2] = v.f_rest[k + 30];   // B
-		}
-
-		// Layout (59 floats):
-		//  customData1 : x, y, z, r
-		//  customData2 : g, b, a, sigma0
-		//  customData3 : sigma1, sigma2, sigma3
-		//  sh0..sh11   : 45 SH coefficients, sigma4, sigma5, 0
-		float customData[kDataSize];
-		int n = 0;
-		customData[n++] = v.x;
-		customData[n++] = v.y;
-		customData[n++] = v.z;
-		customData[n++] = r;
-		customData[n++] = g;
-		customData[n++] = b;
-		customData[n++] = a;
-		customData[n++] = sigma[0];
-		customData[n++] = sigma[1];
-		customData[n++] = sigma[2];
-		customData[n++] = sigma[3];
-		for (int k = 0; k < 45; ++k) customData[n++] = shi[k];
-		customData[n++] = sigma[4];
-		customData[n++] = sigma[5];
-		customData[n++] = 0.0f;
-
-		// 6 vertices per splat (two triangles)
-		for (int q = 0; q < 6; q++){
-			data.insert(data.end(), customData, customData + kDataSize);
+			shOut[k * 3 + 0] = v.f_rest[k];        // R
+			shOut[k * 3 + 1] = v.f_rest[k + 15];   // G
+			shOut[k * 3 + 2] = v.f_rest[k + 30];   // B
 		}
 	}
 
-	// ---- Build the mesh (quad corners only; colors are not used by the shader) ----
-	mesh.clear();
-	mesh.setMode(OF_PRIMITIVE_TRIANGLES);
-	mesh.getVertices().reserve(vertices.size() * 6);
+	// CPU copy of the full splat data is no longer needed
+	vertices.clear();
+	vertices.shrink_to_fit();
 
-	std::vector<ofIndexType> indices;
-	indices.reserve(vertices.size() * 6);
-	for (size_t i = 0; i < vertices.size(); i++) {
-		mesh.addVertex(glm::vec3(-2, -2, 0));
-		mesh.addVertex(glm::vec3( 2, -2, 0));
-		mesh.addVertex(glm::vec3( 2,  2, 0));
-
-		mesh.addVertex(glm::vec3(-2, -2, 0));
-		mesh.addVertex(glm::vec3(-2,  2, 0));
-		mesh.addVertex(glm::vec3( 2,  2, 0));
-
-		for (int k = 0; k < 6; ++k) {
-			indices.push_back((ofIndexType)(i * 6 + k));
-		}
+	// ---- Upload to the GPU ----
+	GLint maxTexels = 0;
+	glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &maxTexels);
+	const size_t neededTexels = numSplats * kTexelsPerSplat;
+	if ((size_t)maxTexels < neededTexels) {
+		std::cerr << "ofxSplat: buffer texture too large (" << neededTexels
+			 << " texels, max " << maxTexels << ")" << endl;
 	}
-	mesh.addIndices(indices);
 
-	// ---- Upload custom attributes ----
-	// Upload the interleaved data ONCE, then point each attribute into it
-	// with an offset. (Calling setAttributeData with a shifted pointer reads
-	// past the end of 'data' and duplicates the whole buffer per attribute.)
 	splatBuffer.allocate(data, GL_STATIC_DRAW);
+	splatTex.allocateAsBufferTexture(splatBuffer, GL_RGBA32F);
+	cout << "ofxSplat: GPU splat buffer " << data.size() * sizeof(float) / (1024.0 * 1024.0) << " MB" << endl;
 
-	const int stride = sizeof(float) * kDataSize;
+	data.clear();
+	data.shrink_to_fit();
+
+	// Unit quad as a triangle strip, shared by all instances
+	const glm::vec3 corners[4] = {
+		glm::vec3(-2, -2, 0),
+		glm::vec3( 2, -2, 0),
+		glm::vec3(-2,  2, 0),
+		glm::vec3( 2,  2, 0)
+	};
+	quadVbo.clear();
+	quadVbo.setVertexData(corners, 4, GL_STATIC_DRAW);
+
+	// Per-instance splat index (initially 0..N-1, re-sorted every frame)
+	sortedIdx.resize(numSplats);
+	for (size_t i = 0; i < numSplats; ++i) sortedIdx[i] = (float)i;
+	sortBuffer.allocate(sortedIdx, GL_DYNAMIC_DRAW);
 
 	shader.begin();
-
-	auto bindAttr = [&](const std::string& name, int numCoords, int floatOffset) {
-		const int loc = shader.getAttributeLocation(name);
-		if (loc < 0) {
-			cout << "ofxSplat: attribute not found: " << name << endl;
-			return;
-		}
-		mesh.getVbo().setAttributeBuffer(loc, splatBuffer, numCoords, stride, sizeof(float) * floatOffset);
-	};
-
-	bindAttr("customData1", 4, 0);
-	bindAttr("customData2", 4, 4);
-	bindAttr("customData3", 3, 8);
-
-	// 12 vec4 attributes = 45 SH coefficients + sigma4 + sigma5 + padding
-	for (int i = 0; i < 12; ++i) {
-		bindAttr("sh" + std::to_string(i), 4, 11 + i * 4);
+	const int idxLoc = shader.getAttributeLocation("splatIndex");
+	if (idxLoc < 0) {
+		std::cerr << "ofxSplat: attribute not found: splatIndex" << endl;
+	} else {
+		quadVbo.setAttributeBuffer(idxLoc, sortBuffer, 1, sizeof(float), 0);
+		quadVbo.setAttributeDivisor(idxLoc, 1);   // advance once per instance
 	}
-
 	shader.end();
-
-	mesh.enableIndices();
-
-	// 'data' is a local vector and is released when setup() returns.
 
 	// ---- Fit the camera to the data ----
 	// Use the 90th percentile radius so stray outlier splats don't push the camera away
 	std::vector<float> radii;
-	radii.reserve(vertices.size());
-	for (const auto& v : vertices) {
-		const float rr = glm::length(glm::vec3(v.x, v.y, v.z));
+	radii.reserve(numSplats);
+	for (const auto& p : positions) {
+		const float rr = glm::length(p);
 		if (std::isfinite(rr)) radii.push_back(rr);   // skip NaN / Inf
 	}
 	float radius = 1.0f;
@@ -301,11 +289,15 @@ void ofxSplat::setup(string pointCloud, size_t maxSplats, float minOpacity){
 
 //--------------------------------------------------------------
 void ofxSplat::update(){
+	// Shader hot-reload disabled. To enable it while editing shaders, uncomment:
+	// if (ofGetFrameNum() % 60 == 0){
+	//     shader.load(kShaderPath + "vert.glsl", kShaderPath + "frag.glsl");
+	// }
 }
 
 //--------------------------------------------------------------
 void ofxSplat::draw(){
-	if (vertices.empty()) return;
+	if (positions.empty()) return;
 
 	cam.begin();
 
@@ -332,7 +324,9 @@ void ofxSplat::draw(){
 
 	shader.setUniformMatrix4f("view", view);
 	shader.setUniformMatrix4f("projection", cam.getProjectionMatrix());
-	shader.setUniform1f("time", ofGetElapsedTimef());
+
+	// Per-splat data buffer texture
+	shader.setUniformTexture("splatData", splatTex, 0);
 
 	// Focal length in pixels. getFov() is the VERTICAL field of view,
 	// and pixels are square, so fx == fy (both derived from the height).
@@ -349,14 +343,14 @@ void ofxSplat::draw(){
 
 	// Color grading
 	shader.setUniform3f("tint", tint.r, tint.g, tint.b);
-	shader.setUniform1f("brightness", brightness);
-	shader.setUniform1f("contrast", contrast);
-	shader.setUniform1f("saturation", saturation);
+	shader.setUniform1f("brightness",  brightness);
+	shader.setUniform1f("contrast",    contrast);
+	shader.setUniform1f("saturation",  saturation);
 	shader.setUniform1f("temperature", temperature);
-	shader.setUniform1f("alphaScale", alphaScale);
+	shader.setUniform1f("alphaScale",  alphaScale);
 	shader.setUniform1i("antiAliased", antiAliased ? 1 : 0);
 
-	// Splat Scale
+	// Splat scale
 	shader.setUniform1f("splatScale", splatScale);
 
 	// Debug switches
@@ -366,17 +360,20 @@ void ofxSplat::draw(){
 	// Compute float depth in the same (scaled) space as the shader, then
 	// quantize the full [min, max] range into 65536 buckets.
 	const glm::mat4 projview = cam.getProjectionMatrix() * view;
-	const size_t vertexCount = vertices.size();
+	const size_t numSplats = positions.size();
 	const float s = kPositionScale;
 
-	depthKeys.resize(vertexCount);
-	depths.resize(vertexCount);
+	depthKeys.resize(numSplats);
+	depths.resize(numSplats);
 
-	float minDepth = std::numeric_limits<float>::max();
+	float minDepth =  std::numeric_limits<float>::max();
 	float maxDepth = -std::numeric_limits<float>::max();
-	for (size_t i = 0; i < vertexCount; i++) {
-		const auto & v = vertices[i];
-		const float d = projview[0][2] * v.x * s + projview[1][2] * v.y * s + projview[2][2] * v.z * s + projview[3][2];
+	for (size_t i = 0; i < numSplats; i++) {
+		const glm::vec3& p = positions[i];
+		const float d = projview[0][2] * p.x * s +
+						projview[1][2] * p.y * s +
+						projview[2][2] * p.z * s +
+						projview[3][2];
 		depthKeys[i] = d;
 		if (std::isfinite(d)) {
 			minDepth = std::min(minDepth, d);
@@ -388,7 +385,7 @@ void ofxSplat::draw(){
 	const double depthInv = (depthRange > 0) ? ((256.0 * 256.0 - 1) / depthRange) : 0.0;
 
 	counts.assign(256 * 256, 0);
-	for (size_t i = 0; i < vertexCount; i++) {
+	for (size_t i = 0; i < numSplats; i++) {
 		const float d = std::isfinite(depthKeys[i]) ? depthKeys[i] : maxDepth;
 		int32_t nd = (int32_t)((d - minDepth) * depthInv);
 		nd = std::max(0, std::min(nd, 256 * 256 - 1));
@@ -403,19 +400,17 @@ void ofxSplat::draw(){
 		total += counts[i];
 	}
 
-	sortedIndices.resize(vertexCount * 6);
-	for (size_t i = 0; i < vertexCount; i++) {
+	sortedIdx.resize(numSplats);
+	for (size_t i = 0; i < numSplats; i++) {
 		uint32_t pos = starts[depths[i]]++;
-		if (reverseSort) pos = (uint32_t)(vertexCount - 1 - pos); // far-to-near
-		const ofIndexType base = (ofIndexType)(i * 6);
-		for (int k = 0; k < 6; ++k) {
-			sortedIndices[pos * 6 + k] = base + k;
-		}
+		if (reverseSort) pos = (uint32_t)(numSplats - 1 - pos);   // far-to-near
+		sortedIdx[pos] = (float)i;
 	}
 
-	mesh.getVbo().updateIndexData(sortedIndices.data(), (int)sortedIndices.size());
+	// Upload the sorted instance order and draw one quad per splat
+	sortBuffer.updateData(0, sortedIdx);
+	quadVbo.drawInstanced(GL_TRIANGLE_STRIP, 0, 4, (int)numSplats);
 
-	mesh.draw();
 	shader.end();
 
 	cam.end();
@@ -425,8 +420,9 @@ void ofxSplat::draw(){
 	// so the background is added only where splats are not opaque.
 	ofPushStyle();
 	ofSetColor(bgColor);
-	glBlendFuncSeparate(GL_ONE_MINUS_DST_ALPHA, GL_ONE, GL_ONE_MINUS_DST_ALPHA, GL_ONE);
+	glBlendFuncSeparate(GL_ONE_MINUS_DST_ALPHA, GL_ONE,
+						GL_ONE_MINUS_DST_ALPHA, GL_ONE);
 	ofDrawRectangle(0, 0, ofGetWidth(), ofGetHeight());
 	ofPopStyle();
-	ofEnableAlphaBlending();  // restore OF's default blend mode
+	ofEnableAlphaBlending();   // restore OF's default blend mode
 }
