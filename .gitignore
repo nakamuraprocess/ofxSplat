@@ -141,7 +141,3 @@ $RECYCLE.BIN/
 ##################
 # large data files
 ##################
-
-# Gaussian splat point clouds (too large for git)
-*/bin/data/*.ply
-*/bin/data/*.splat

@@ -82,7 +82,7 @@
 			<PreprocessorDefinitions>%(PreprocessorDefinitions)</PreprocessorDefinitions>
 			<RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
 			<WarningLevel>Level3</WarningLevel>
-			<AdditionalIncludeDirectories>%(AdditionalIncludeDirectories);src;..\..\ofxImGui\libs;..\..\ofxImGui\libs\imgui;..\..\ofxImGui\libs\imgui\src;..\..\ofxImGui\src;..\src</AdditionalIncludeDirectories>
+			<AdditionalIncludeDirectories>%(AdditionalIncludeDirectories);src;..\src</AdditionalIncludeDirectories>
 			<CompileAs>CompileAsCpp</CompileAs>
 			<MultiProcessorCompilation>true</MultiProcessorCompilation>
 			<ObjectFileName>$(IntDir)\Build\%(RelativeDir)\$(Configuration)\</ObjectFileName>
@@ -127,7 +127,7 @@
 			<PreprocessorDefinitions>%(PreprocessorDefinitions)</PreprocessorDefinitions>
 			<RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
 			<WarningLevel>Level3</WarningLevel>
-			<AdditionalIncludeDirectories>%(AdditionalIncludeDirectories);src;..\..\ofxImGui\libs;..\..\ofxImGui\libs\imgui;..\..\ofxImGui\libs\imgui\src;..\..\ofxImGui\src;..\src</AdditionalIncludeDirectories>
+			<AdditionalIncludeDirectories>%(AdditionalIncludeDirectories);src;..\src</AdditionalIncludeDirectories>
 			<CompileAs>CompileAsCpp</CompileAs>
 			<ObjectFileName>$(IntDir)\Build\%(RelativeDir)\$(Configuration)\</ObjectFileName>
 			<LanguageStandard>stdcpplatest</LanguageStandard>
@@ -228,39 +228,11 @@
 	<ItemGroup>
 		<ClCompile Include="src\main.cpp" />
 		<ClCompile Include="src\ofApp.cpp" />
-		<ClCompile Include="..\..\ofxImGui\src\BaseEngine.cpp" />
-		<ClCompile Include="..\..\ofxImGui\src\DefaultTheme.cpp" />
-		<ClCompile Include="..\..\ofxImGui\src\EngineGLFW.cpp" />
-		<ClCompile Include="..\..\ofxImGui\src\EngineOpenGLES.cpp" />
-		<ClCompile Include="..\..\ofxImGui\src\EngineVk.cpp" />
-		<ClCompile Include="..\..\ofxImGui\src\Gui.cpp" />
-		<ClCompile Include="..\..\ofxImGui\src\ImHelpers.cpp" />
-		<ClCompile Include="..\..\ofxImGui\src\ofxImGuiLoggerChannel.cpp" />
-		<ClCompile Include="..\..\ofxImGui\libs\imgui\src\imgui.cpp" />
-		<ClCompile Include="..\..\ofxImGui\libs\imgui\src\imgui_demo.cpp" />
-		<ClCompile Include="..\..\ofxImGui\libs\imgui\src\imgui_draw.cpp" />
-		<ClCompile Include="..\..\ofxImGui\libs\imgui\src\imgui_widgets.cpp" />
 		<ClCompile Include="..\src\ofxSplat.cpp" />
 		<ClCompile Include="..\src\ply.cpp" />
 	</ItemGroup>
 	<ItemGroup>
 		<ClInclude Include="src\ofApp.h" />
-		<ClInclude Include="..\..\ofxImGui\src\BaseEngine.h" />
-		<ClInclude Include="..\..\ofxImGui\src\BaseTheme.h" />
-		<ClInclude Include="..\..\ofxImGui\src\DefaultTheme.h" />
-		<ClInclude Include="..\..\ofxImGui\src\EngineGLFW.h" />
-		<ClInclude Include="..\..\ofxImGui\src\EngineOpenGLES.h" />
-		<ClInclude Include="..\..\ofxImGui\src\EngineVk.h" />
-		<ClInclude Include="..\..\ofxImGui\src\Gui.h" />
-		<ClInclude Include="..\..\ofxImGui\src\imconfig.h" />
-		<ClInclude Include="..\..\ofxImGui\src\ImHelpers.h" />
-		<ClInclude Include="..\..\ofxImGui\src\ofxImGui.h" />
-		<ClInclude Include="..\..\ofxImGui\src\ofxImGuiLoggerChannel.h" />
-		<ClInclude Include="..\..\ofxImGui\libs\imgui\src\imgui.h" />
-		<ClInclude Include="..\..\ofxImGui\libs\imgui\src\imgui_internal.h" />
-		<ClInclude Include="..\..\ofxImGui\libs\imgui\src\imstb_rectpack.h" />
-		<ClInclude Include="..\..\ofxImGui\libs\imgui\src\imstb_textedit.h" />
-		<ClInclude Include="..\..\ofxImGui\libs\imgui\src\imstb_truetype.h" />
 		<ClInclude Include="..\src\ofxSplat.h" />
 		<ClInclude Include="..\src\ply.h" />
 	</ItemGroup>
