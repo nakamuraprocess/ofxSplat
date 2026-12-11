@@ -7,16 +7,6 @@
 #include <mutex>
 #include <condition_variable>
 
-// Per-splat data read from the PLY file (temporary, used only during setup)
-struct VertexData {
-	float x, y, z;
-	float opacity;
-	float scale[3];
-	float rot[4];       // quaternion (w, x, y, z)
-	float f_dc[3];      // SH degree 0 (base color)
-	float f_rest[45];   // SH degree 1..3, channel-major (RRR..GGG..BBB)
-};
-
 class ofxSplat {
 public:
 	// pointCloud : PLY file name in bin/data
@@ -32,7 +22,18 @@ public:
 	bool isLoaded() const { return !positions.empty(); }
 	size_t getNumSplats() const { return positions.size(); }
 
+	// Built-in orbit camera (fitted to the data on load)
 	ofEasyCam cam;
+
+	// Camera used for rendering. Pass nullptr to go back to the built-in orbit camera.
+	void setCamera(ofCamera* camera) { activeCam = camera ? camera : &cam; }
+	ofCamera& getCamera() { return *activeCam; }
+
+	// Re-place the orbit camera so the whole scene is visible
+	void fitCamera();
+
+	// Radius of the loaded scene in world units (90th percentile, after scaling)
+	float getFitRadius() const { return fitRadius; }
 
 	// Camera distance relative to the data radius (smaller = closer).
 	// Set before setup().
@@ -65,14 +66,19 @@ public:
 	bool reverseSort = false;
 
 private:
+	ofCamera* activeCam = &cam;
+	float fitRadius = 1.0f;
+
 	ofShader shader;
 
 	// Unit quad (4 corners) drawn once per splat with instancing
 	ofVbo quadVbo;
 
-	// Per-splat data on the GPU (16 RGBA32F texels per splat), read via a buffer texture
-	ofBufferObject splatBuffer;
-	ofTexture splatTex;
+	// Per-splat data on the GPU, read via buffer textures
+	ofBufferObject geomBuffer;   // 4 RGBA32F texels per splat (position, opacity, color, covariance)
+	ofTexture geomTex;
+	ofBufferObject shBuffer;     // 6 RGBA32UI texels per splat (SH as half floats)
+	ofTexture shTex;
 
 	// Per-instance splat index in sorted order (updated every frame)
 	ofBufferObject sortBuffer;

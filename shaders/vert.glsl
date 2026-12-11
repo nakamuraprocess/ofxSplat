@@ -1,5 +1,5 @@
 // Adapted from https://github.com/antimatter15/splat
-// Instanced version: one quad per splat, per-splat data fetched from a buffer texture.
+// Instanced version: one quad per splat, per-splat data fetched from buffer textures.
 #version 150
 
 precision highp float;
@@ -7,13 +7,16 @@ precision highp float;
 in vec3 position;       // quad corner (-2 .. 2), shared by all instances
 in float splatIndex;    // per-instance: index of the splat to draw (in sorted order)
 
-// Per-splat data: 16 RGBA32F texels (64 floats) per splat
-//  T0      : x, y, z, opacity
-//  T1      : f_dc r, g, b, sigma0
-//  T2      : sigma1, sigma2, sigma3, sigma4
-//  T3      : sigma5, 0, 0, 0
-//  T4..T15 : 45 SH coefficients (RGB-interleaved) + 3 padding
-uniform samplerBuffer splatData;
+// Per-splat geometry: 4 RGBA32F texels per splat
+//  T0 : x, y, z, opacity
+//  T1 : f_dc r, g, b, sigma0
+//  T2 : sigma1, sigma2, sigma3, sigma4
+//  T3 : sigma5, 0, 0, 0
+uniform samplerBuffer splatGeom;
+
+// Per-splat SH coefficients: 6 RGBA32UI texels per splat.
+// 45 coefficients (RGB-interleaved) + 3 padding, packed as half floats (2 per uint).
+uniform usamplerBuffer splatSH;
 
 out vec4 vColor;
 out vec2 vPosition;
@@ -36,7 +39,7 @@ uniform float splatScale;   // 1 = original size, >1 = softer / blurrier
 // Debug switch to reproduce the original (buggy) color behavior
 uniform bool legacyShOrder; // read f_rest as if it were RGB-interleaved
 
-uniform bool antiAliased;   // data trained with anti-aliasing (e.g. Postshot anti_aliasing=1)
+uniform bool antiAliased;   // data trained with anti-aliasing (Postshot anti_aliasing=1, mip mode)
 
 // SH coefficients (filled by buildSH)
 vec3 sh[16];
@@ -60,15 +63,31 @@ const float SH_C3[7] = float[7](
 	-0.5900435899266435
 );
 
-void buildSH(int base, vec3 dc) {
-	// Read the 45 SH floats (RGB-interleaved) into a flat array
+// Decode an IEEE 754 half float stored in the low 16 bits (GLSL 1.50 has no unpackHalf2x16)
+float halfToFloat(uint h) {
+	uint s = (h >> 15u) & 1u;
+	uint e = (h >> 10u) & 31u;
+	uint m = h & 1023u;
+	float v;
+	if (e == 0u) {
+		v = float(m) * exp2(-24.0);                       // zero / subnormal
+	} else if (e == 31u) {
+		v = 65504.0;                                      // inf / NaN -> clamp
+	} else {
+		v = (1.0 + float(m) / 1024.0) * exp2(float(e) - 15.0);
+	}
+	return (s == 1u) ? -v : v;
+}
+
+void buildSH(int idx, vec3 dc) {
+	// Unpack the 48 half floats (45 SH coefficients + padding)
 	float f[48];
-	for (int i = 0; i < 12; ++i) {
-		vec4 t = texelFetch(splatData, base + 4 + i);
-		f[i * 4 + 0] = t.x;
-		f[i * 4 + 1] = t.y;
-		f[i * 4 + 2] = t.z;
-		f[i * 4 + 3] = t.w;
+	for (int t = 0; t < 6; ++t) {
+		uvec4 u = texelFetch(splatSH, idx * 6 + t);
+		for (int c = 0; c < 4; ++c) {
+			f[(t * 4 + c) * 2 + 0] = halfToFloat(u[c] & 0xFFFFu);
+			f[(t * 4 + c) * 2 + 1] = halfToFloat(u[c] >> 16u);
+		}
 	}
 
 	// DC term
@@ -150,12 +169,13 @@ vec3 applyColorGrading(vec3 c) {
 }
 
 void main () {
-	// Fetch the per-splat data for this instance
-	int base = int(splatIndex + 0.5) * 16;
-	vec4 t0 = texelFetch(splatData, base + 0);
-	vec4 t1 = texelFetch(splatData, base + 1);
-	vec4 t2 = texelFetch(splatData, base + 2);
-	vec4 t3 = texelFetch(splatData, base + 3);
+	// Fetch the per-splat geometry for this instance
+	int idx = int(splatIndex + 0.5);
+	int base = idx * 4;
+	vec4 t0 = texelFetch(splatGeom, base + 0);
+	vec4 t1 = texelFetch(splatGeom, base + 1);
+	vec4 t2 = texelFetch(splatGeom, base + 2);
+	vec4 t3 = texelFetch(splatGeom, base + 3);
 
 	float x = t0.x;
 	float y = t0.y;
@@ -186,8 +206,8 @@ void main () {
 
 	// 3D covariance
 	mat3 Vrk = mat3(sigma0, sigma1, sigma2,
-					sigma1, sigma3, sigma4,
-					sigma2, sigma4, sigma5);
+	                sigma1, sigma3, sigma4,
+	                sigma2, sigma4, sigma5);
 
 	// Jacobian of the perspective projection
 	mat3 J = mat3(
@@ -229,7 +249,7 @@ void main () {
 	vec2 vCenter = vec2(pos2d) / pos2d.w;
 
 	// View-dependent color from spherical harmonics (only for visible splats)
-	buildSH(base, t1.xyz);
+	buildSH(idx, t1.xyz);
 	vec3 col = compute_color_from_sh(cen.xyz, cam_pos);
 
 	col = applyColorGrading(col);

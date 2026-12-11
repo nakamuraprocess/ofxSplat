@@ -28,6 +28,10 @@ void ofApp::update() {
 			const float sec = ofGetElapsedTimef() - t0;
 
 			if (splat.isLoaded()) {
+				// Walk speed scales with the scene size
+				walkCam.speed = splat.getFitRadius() * 0.3f;
+				setCameraMode(cameraMode); // re-apply (walk camera starts from the fitted view)
+
 				loadedName = ofFilePath::getFileName(path);
 				statusMessage = "Loaded " + ofToString(splat.getNumSplats()) + " splats in "
 					+ ofToString(sec, 1) + " s";
@@ -38,12 +42,19 @@ void ofApp::update() {
 		}
 	}
 
-	// Don't rotate the camera while interacting with the GUI
+	// ---- Camera control ----
 	const bool overGui = showGui && ImGui::GetIO().WantCaptureMouse;
-	if (overGui && splat.cam.getMouseInputEnabled()) {
-		splat.cam.disableMouseInput();
-	} else if (!overGui && !splat.cam.getMouseInputEnabled() && !ofGetMousePressed()) {
-		splat.cam.enableMouseInput();
+	const bool typing = showGui && ImGui::GetIO().WantCaptureKeyboard;
+
+	if (cameraMode == CAMERA_ORBIT) {
+		// Don't rotate the orbit camera while interacting with the GUI
+		if (overGui && splat.cam.getMouseInputEnabled()) {
+			splat.cam.disableMouseInput();
+		} else if (!overGui && !splat.cam.getMouseInputEnabled() && !ofGetMousePressed()) {
+			splat.cam.enableMouseInput();
+		}
+	} else {
+		walkCam.update(overGui, typing);
 	}
 
 	splat.update();
@@ -120,6 +131,27 @@ void ofApp::drawGui() {
 		ImGui::SliderFloat("splat scale", &splat.splatScale, 0.1f, 5.0f);
 	}
 
+	// ---- Camera ----
+	if (ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen)) {
+		int mode = cameraMode;
+		if (ImGui::Combo("mode", &mode, "Orbit\0Walk\0")) {
+			setCameraMode(mode);
+		}
+		if (cameraMode == CAMERA_WALK) {
+			ImGui::DragFloat("walk speed", &walkCam.speed, std::max(walkCam.speed * 0.01f, 0.001f), 0.001f, 1.0e6f, "%.2f");
+			ImGui::SliderFloat("look sensitivity", &walkCam.sensitivity, 0.02f, 0.5f);
+			ImGui::TextDisabled("WASD move, Q/E down/up, Shift fast");
+			ImGui::TextDisabled("Left drag: look, wheel: speed");
+		} else {
+			ImGui::TextDisabled("Left drag: rotate, right drag / wheel: zoom");
+		}
+		if (ImGui::Button("Reset view")) {
+			resetView();
+		}
+		ImGui::SameLine();
+		ImGui::TextDisabled("[c] switch mode");
+	}
+
 	// ---- Debug ----
 	if (ImGui::CollapsingHeader("Debug")) {
 		ImGui::Checkbox("legacy SH order", &splat.legacyShOrder);
@@ -135,7 +167,7 @@ void ofApp::drawGui() {
 	ImGui::SameLine();
 	if (ImGui::Button("Load settings")) loadSettings();
 
-	ImGui::Text("fps: %.1f   [g] GUI  [o] open  [s] save", ofGetFrameRate());
+	ImGui::Text("fps: %.1f   [g] GUI  [o] open  [c] camera", ofGetFrameRate());
 
 	ImGui::End();
 
@@ -151,7 +183,45 @@ void ofApp::keyPressed(int key) {
 
 	if (key == 'g') showGui = !showGui;
 	if (key == 'o') openLoadDialog();
-	if (key == 's') saveSettings();
+	if (key == 'c') setCameraMode(cameraMode == CAMERA_ORBIT ? CAMERA_WALK : CAMERA_ORBIT);
+
+	// 's' is used for walking, so the save shortcut only works in orbit mode
+	if (key == 's' && cameraMode == CAMERA_ORBIT) saveSettings();
+}
+
+//--------------------------------------------------------------
+void ofApp::mouseScrolled(int x, int y, float scrollX, float scrollY) {
+	// In walk mode the wheel changes the walk speed
+	if (cameraMode == CAMERA_WALK && !(showGui && ImGui::GetIO().WantCaptureMouse)) {
+		walkCam.speed *= std::pow(1.2f, scrollY);
+		walkCam.speed = std::max(walkCam.speed, 0.001f);
+	}
+}
+
+//--------------------------------------------------------------
+void ofApp::setCameraMode(int mode) {
+	cameraMode = (mode == CAMERA_WALK) ? CAMERA_WALK : CAMERA_ORBIT;
+
+	if (cameraMode == CAMERA_WALK) {
+		// Start walking from where the orbit camera is looking
+		walkCam.startFrom(splat.cam);
+		walkCam.setFov(splat.cam.getFov());
+		walkCam.setNearClip(splat.getFitRadius() * 0.0005f);
+		walkCam.setFarClip(splat.getFitRadius() * 100.0f);
+		splat.cam.disableMouseInput();
+		splat.setCamera(&walkCam);
+	} else {
+		splat.setCamera(nullptr); // back to the built-in orbit camera
+		splat.cam.enableMouseInput();
+	}
+}
+
+//--------------------------------------------------------------
+void ofApp::resetView() {
+	splat.fitCamera();
+	if (cameraMode == CAMERA_WALK) {
+		walkCam.startFrom(splat.cam);
+	}
 }
 
 //--------------------------------------------------------------
@@ -214,6 +284,7 @@ void ofApp::saveSettings() {
 	j["fitDistance"] = splat.fitDistance;
 	j["maxSplats"] = maxSplats;
 	j["minOpacity"] = minOpacity;
+	j["cameraMode"] = cameraMode;
 
 	if (ofSavePrettyJson(settingsFile, j)) {
 		statusMessage = "Settings saved";
@@ -243,6 +314,7 @@ void ofApp::loadSettings() {
 		splat.fitDistance = j.value("fitDistance", splat.fitDistance);
 		maxSplats = j.value("maxSplats", maxSplats);
 		minOpacity = j.value("minOpacity", minOpacity);
+		setCameraMode(j.value("cameraMode", cameraMode));
 	} catch (const std::exception & e) {
 		std::cerr << "ofApp: failed to read " << settingsFile << ": " << e.what() << endl;
 	}
