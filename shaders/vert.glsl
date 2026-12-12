@@ -39,6 +39,8 @@ uniform float splatScale;   // 1 = original size, >1 = softer / blurrier
 // Debug switch to reproduce the original (buggy) color behavior
 uniform bool legacyShOrder; // read f_rest as if it were RGB-interleaved
 
+uniform float maxSplatSize; // hide splats larger than this (world units, 0 = off)
+
 uniform bool antiAliased;   // data trained with anti-aliasing (Postshot anti_aliasing=1, mip mode)
 
 // SH coefficients (filled by buildSH)
@@ -204,6 +206,16 @@ void main () {
 		return;
 	}
 
+	// Hide oversized splats (typically floaters such as lens flare blobs).
+	// sqrt of the largest diagonal covariance entry approximates the largest radius.
+	if (maxSplatSize > 0.0) {
+		float size = sqrt(max(sigma0, max(sigma3, sigma5))) * scaler;
+		if (size > maxSplatSize) {
+			gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+			return;
+		}
+	}
+
 	// 3D covariance
 	mat3 Vrk = mat3(sigma0, sigma1, sigma2,
 	                sigma1, sigma3, sigma4,
@@ -243,8 +255,11 @@ void main () {
 	}
 	vec2 diagonalVector = normalize(vec2(-cov2d[0][1], lambda1 - cov2d[0][0]));
 
-	vec2 majorAxis = min(sqrt(2.0 * lambda1), 2048.0) * diagonalVector;
-	vec2 minorAxis = min(sqrt(2.0 * lambda2), 2048.0) * vec2(diagonalVector.y, -diagonalVector.x);
+	// Limit the on-screen size to 1024 px. The axes are in units of (pixels / scaler),
+	// so the limit has to be divided by scaler as well.
+	float maxAxis = 1024.0 / scaler;
+	vec2 majorAxis = min(sqrt(2.0 * lambda1), maxAxis) * diagonalVector;
+	vec2 minorAxis = min(sqrt(2.0 * lambda2), maxAxis) * vec2(diagonalVector.y, -diagonalVector.x);
 
 	vec2 vCenter = vec2(pos2d) / pos2d.w;
 

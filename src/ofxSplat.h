@@ -56,6 +56,10 @@ public:
 	// Splat size multiplier (1 = original, >1 = softer / blurrier look)
 	float splatScale = 1.0f;
 
+	// Hide splats larger than this, as a fraction of the scene radius (0 = off).
+	// Useful for removing big floaters (e.g. lens flare blobs).
+	float maxSplatSize = 0.0f;
+
 	// Data trained with anti-aliasing (auto-detected from the PLY header)
 	bool antiAliased = false;
 
@@ -64,6 +68,9 @@ public:
 
 	// Reverse the depth sort order (shows the back side; used as an effect)
 	bool reverseSort = false;
+
+	// Debug: sort on the main thread every frame the view changes (slower, but never lags behind)
+	bool syncSort = false;
 
 private:
 	ofCamera* activeCam = &cam;
@@ -93,7 +100,14 @@ private:
 	void startSortThread();
 	void stopSortThread();
 	void sortThreadFunc();
-	void computeSort(const glm::mat4& projview, bool reverse, std::vector<float>& out);
+	// Scratch buffers for one sort (separate sets for the worker and the main thread)
+	struct SortScratch {
+		std::vector<float> depthKeys;
+		std::vector<int32_t> depths;
+		std::vector<uint32_t> counts;
+		std::vector<uint32_t> starts;
+	};
+	void computeSort(const glm::mat4& projview, bool reverse, std::vector<float>& out, SortScratch& scratch);
 
 	std::thread sortThread;
 	std::mutex sortMutex;
@@ -112,8 +126,8 @@ private:
 
 	// Work buffers used only by the sort thread
 	std::vector<float> sortWork;
-	std::vector<float> depthKeys;
-	std::vector<int32_t> depths;
-	std::vector<uint32_t> counts;
-	std::vector<uint32_t> starts;
+	SortScratch workerScratch;
+
+	// Used only by the main thread when syncSort is on
+	SortScratch mainScratch;
 };

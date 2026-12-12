@@ -28,13 +28,11 @@ void ofApp::update() {
 			const float sec = ofGetElapsedTimef() - t0;
 
 			if (splat.isLoaded()) {
-				// Walk speed scales with the scene size
-				walkCam.speed = splat.getFitRadius() * 0.3f;
-				setCameraMode(cameraMode); // re-apply (walk camera starts from the fitted view)
+				setCameraMode(cameraMode);   // re-apply (walk camera starts from the fitted view)
 
 				loadedName = ofFilePath::getFileName(path);
 				statusMessage = "Loaded " + ofToString(splat.getNumSplats()) + " splats in "
-					+ ofToString(sec, 1) + " s";
+				              + ofToString(sec, 1) + " s";
 			} else {
 				loadedName.clear();
 				statusMessage = "Failed to load " + ofFilePath::getFileName(path);
@@ -44,7 +42,11 @@ void ofApp::update() {
 
 	// ---- Camera control ----
 	const bool overGui = showGui && ImGui::GetIO().WantCaptureMouse;
-	const bool typing = showGui && ImGui::GetIO().WantCaptureKeyboard;
+	const bool typing  = showGui && ImGui::GetIO().WantCaptureKeyboard;
+
+	// Field of view (shared by both cameras)
+	splat.cam.setFov(fov);
+	walkCam.setFov(fov);
 
 	if (cameraMode == CAMERA_ORBIT) {
 		// Don't rotate the orbit camera while interacting with the GUI
@@ -129,6 +131,9 @@ void ofApp::drawGui() {
 		ImGui::ColorEdit3("background", &splat.bgColor.r);
 		ImGui::Checkbox("flip Y", &splat.flipY);
 		ImGui::SliderFloat("splat scale", &splat.splatScale, 0.1f, 5.0f);
+		ImGui::SliderFloat("max splat size", &splat.maxSplatSize, 0.0f, 0.1f, "%.4f");
+		ImGui::SameLine();
+		ImGui::TextDisabled("(0 = off)");
 	}
 
 	// ---- Camera ----
@@ -137,8 +142,9 @@ void ofApp::drawGui() {
 		if (ImGui::Combo("mode", &mode, "Orbit\0Walk\0")) {
 			setCameraMode(mode);
 		}
+		ImGui::SliderFloat("FOV", &fov, 20.0f, 120.0f, "%.0f deg");
 		if (cameraMode == CAMERA_WALK) {
-			ImGui::DragFloat("walk speed", &walkCam.speed, std::max(walkCam.speed * 0.01f, 0.001f), 0.001f, 1.0e6f, "%.2f");
+			ImGui::SliderFloat("walk speed", &walkCam.speed, kWalkSpeedMin, kWalkSpeedMax, "%.0f");
 			ImGui::SliderFloat("look sensitivity", &walkCam.sensitivity, 0.02f, 0.5f);
 			ImGui::TextDisabled("WASD move, Q/E down/up, Shift fast");
 			ImGui::TextDisabled("Left drag: look, wheel: speed");
@@ -156,6 +162,9 @@ void ofApp::drawGui() {
 	if (ImGui::CollapsingHeader("Debug")) {
 		ImGui::Checkbox("legacy SH order", &splat.legacyShOrder);
 		ImGui::Checkbox("reverse sort", &splat.reverseSort);
+		ImGui::Checkbox("sync sort", &splat.syncSort);
+		ImGui::SameLine();
+		ImGui::TextDisabled("(sort every frame, slower)");
 		ImGui::Checkbox("anti-aliased", &splat.antiAliased);
 		ImGui::SameLine();
 		ImGui::TextDisabled("(auto-detected on load)");
@@ -194,7 +203,7 @@ void ofApp::mouseScrolled(int x, int y, float scrollX, float scrollY) {
 	// In walk mode the wheel changes the walk speed
 	if (cameraMode == CAMERA_WALK && !(showGui && ImGui::GetIO().WantCaptureMouse)) {
 		walkCam.speed *= std::pow(1.2f, scrollY);
-		walkCam.speed = std::max(walkCam.speed, 0.001f);
+		walkCam.speed = ofClamp(walkCam.speed, kWalkSpeedMin, kWalkSpeedMax);
 	}
 }
 
@@ -205,13 +214,13 @@ void ofApp::setCameraMode(int mode) {
 	if (cameraMode == CAMERA_WALK) {
 		// Start walking from where the orbit camera is looking
 		walkCam.startFrom(splat.cam);
-		walkCam.setFov(splat.cam.getFov());
+		walkCam.setFov(fov);
 		walkCam.setNearClip(splat.getFitRadius() * 0.0005f);
 		walkCam.setFarClip(splat.getFitRadius() * 100.0f);
 		splat.cam.disableMouseInput();
 		splat.setCamera(&walkCam);
 	} else {
-		splat.setCamera(nullptr); // back to the built-in orbit camera
+		splat.setCamera(nullptr);   // back to the built-in orbit camera
 		splat.cam.enableMouseInput();
 	}
 }
@@ -227,7 +236,7 @@ void ofApp::resetView() {
 //--------------------------------------------------------------
 void ofApp::dragEvent(ofDragInfo dragInfo) {
 	// In OF 0.12, dragInfo.files is a vector of std::filesystem::path
-	for (const auto & f : dragInfo.files) {
+	for (const auto& f : dragInfo.files) {
 		const std::string path = f.string();
 		if (ofToLower(ofFilePath::getFileExt(path)) == "ply") {
 			requestLoad(path);
@@ -251,40 +260,43 @@ void ofApp::openLoadDialog() {
 }
 
 //--------------------------------------------------------------
-void ofApp::requestLoad(const std::string & path) {
+void ofApp::requestLoad(const std::string& path) {
 	if (!pendingPath.empty()) return;
 	pendingPath = path;
-	pendingFrames = 1; // draw one frame with the "Loading..." message first
+	pendingFrames = 1;   // draw one frame with the "Loading..." message first
 	statusMessage = "Loading...";
 }
 
 //--------------------------------------------------------------
 void ofApp::resetColor() {
-	splat.tint = ofFloatColor(1.0f, 1.0f, 1.0f);
-	splat.brightness = 0.0f;
-	splat.contrast = 1.0f;
-	splat.saturation = 1.0f;
+	splat.tint        = ofFloatColor(1.0f, 1.0f, 1.0f);
+	splat.brightness  = 0.0f;
+	splat.contrast    = 1.0f;
+	splat.saturation  = 1.0f;
 	splat.temperature = 0.0f;
-	splat.alphaScale = 1.0f;
+	splat.alphaScale  = 1.0f;
 }
 
 //--------------------------------------------------------------
 void ofApp::saveSettings() {
 	ofJson j;
-	j["tint"] = { splat.tint.r, splat.tint.g, splat.tint.b };
-	j["brightness"] = splat.brightness;
-	j["contrast"] = splat.contrast;
-	j["saturation"] = splat.saturation;
+	j["tint"]        = { splat.tint.r, splat.tint.g, splat.tint.b };
+	j["brightness"]  = splat.brightness;
+	j["contrast"]    = splat.contrast;
+	j["saturation"]  = splat.saturation;
 	j["temperature"] = splat.temperature;
-	j["alpha"] = splat.alphaScale;
-	j["background"] = { splat.bgColor.r, splat.bgColor.g, splat.bgColor.b };
-	j["flipY"] = splat.flipY;
-	j["splatScale"] = splat.splatScale;
+	j["alpha"]       = splat.alphaScale;
+	j["background"]  = { splat.bgColor.r, splat.bgColor.g, splat.bgColor.b };
+	j["flipY"]       = splat.flipY;
+	j["splatScale"]  = splat.splatScale;
+	j["maxSplatSize"] = splat.maxSplatSize;
 	j["reverseSort"] = splat.reverseSort;
 	j["fitDistance"] = splat.fitDistance;
-	j["maxSplats"] = maxSplats;
-	j["minOpacity"] = minOpacity;
-	j["cameraMode"] = cameraMode;
+	j["maxSplats"]   = maxSplats;
+	j["minOpacity"]  = minOpacity;
+	j["cameraMode"]  = cameraMode;
+	j["fov"]         = fov;
+	j["walkSpeed"]   = walkCam.speed;
 
 	if (ofSavePrettyJson(settingsFile, j)) {
 		statusMessage = "Settings saved";
@@ -300,22 +312,25 @@ void ofApp::loadSettings() {
 		if (j.contains("tint")) {
 			splat.tint = ofFloatColor(j["tint"][0], j["tint"][1], j["tint"][2]);
 		}
-		splat.brightness = j.value("brightness", splat.brightness);
-		splat.contrast = j.value("contrast", splat.contrast);
-		splat.saturation = j.value("saturation", splat.saturation);
+		splat.brightness  = j.value("brightness",  splat.brightness);
+		splat.contrast    = j.value("contrast",    splat.contrast);
+		splat.saturation  = j.value("saturation",  splat.saturation);
 		splat.temperature = j.value("temperature", splat.temperature);
-		splat.alphaScale = j.value("alpha", splat.alphaScale);
+		splat.alphaScale  = j.value("alpha",       splat.alphaScale);
 		if (j.contains("background")) {
 			splat.bgColor = ofFloatColor(j["background"][0], j["background"][1], j["background"][2]);
 		}
-		splat.flipY = j.value("flipY", splat.flipY);
-		splat.splatScale = j.value("splatScale", splat.splatScale);
+		splat.flipY       = j.value("flipY",       splat.flipY);
+		splat.splatScale  = j.value("splatScale",  splat.splatScale);
+		splat.maxSplatSize = j.value("maxSplatSize", splat.maxSplatSize);
 		splat.reverseSort = j.value("reverseSort", splat.reverseSort);
 		splat.fitDistance = j.value("fitDistance", splat.fitDistance);
-		maxSplats = j.value("maxSplats", maxSplats);
-		minOpacity = j.value("minOpacity", minOpacity);
+		maxSplats         = j.value("maxSplats",   maxSplats);
+		minOpacity        = j.value("minOpacity",  minOpacity);
+		fov               = j.value("fov",         fov);
+		walkCam.speed     = ofClamp(j.value("walkSpeed", walkCam.speed), kWalkSpeedMin, kWalkSpeedMax);
 		setCameraMode(j.value("cameraMode", cameraMode));
-	} catch (const std::exception & e) {
+	} catch (const std::exception& e) {
 		std::cerr << "ofApp: failed to read " << settingsFile << ": " << e.what() << endl;
 	}
 }

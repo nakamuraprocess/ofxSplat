@@ -9,7 +9,7 @@
 //  - Left drag     : look around
 class WalkCamera : public ofCamera {
 public:
-	float speed = 1.0f;           // movement speed in world units per second
+	float speed = 500.0f;         // movement speed in world units per second
 	float fastMultiplier = 4.0f;  // speed multiplier while Shift is held
 	float sensitivity = 0.15f;    // mouse look in degrees per pixel
 

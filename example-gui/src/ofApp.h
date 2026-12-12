@@ -26,6 +26,9 @@ private:
 	enum { CAMERA_ORBIT = 0, CAMERA_WALK = 1 };
 	int cameraMode = CAMERA_ORBIT;
 	WalkCamera walkCam;
+	static constexpr float kWalkSpeedMin = 100.0f;
+	static constexpr float kWalkSpeedMax = 1000.0f;
+	float fov = 60.0f;          // vertical field of view in degrees (both cameras)
 	void setCameraMode(int mode);
 	void resetView();
 
